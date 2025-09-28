@@ -1,0 +1,10 @@
+# Folders 
+
+__pycache__/
+logs/
+logs_ctc/
+isign_venv/
+checkpoints/
+checkpoints_ctc/
+logs_resume/
+processed/
