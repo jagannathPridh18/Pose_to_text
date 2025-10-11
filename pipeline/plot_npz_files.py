@@ -44,24 +44,18 @@ def visualize_npz(npz_file, fps=30, save_as_video=False):
     ani = animation.FuncAnimation(fig, update, frames=num_frames, interval=1000/fps)
     # Always save the animation as a video file
     ani.save("pose_animation.mp4", writer="ffmpeg", fps=fps)
-    print("✅ Animation saved to pose_animation.mp4")
+    print("✅ Animation saved to pose_animation1.mp4")
 
 
 # ----------------- CLI -----------------
 if __name__ == "__main__":
     import numpy as np
     
-    npz_file = "../processed/_-Db5LNVqTM--0.npz" 
-    npz_file1 = "./pose_video_npz/clip_55_pose.npz"
-    data = np.load(npz_file)
-    for key in data.keys():
-        array = data[key]
-        print(f"Array '{key}' has shape: {array.shape}")
-
+    npz_file1 = "/home/user/Desktop/iSign/pipeline/pose_video_npz/clip_4_pose.npz"
+    
     data1 = np.load(npz_file1)
     for key in data1.keys():
         array = data1[key]
         print(f"Array '{key}' has shape: {array.shape}")
     
-    visualize_npz(npz_file, save_as_video=True)
     visualize_npz(npz_file1, save_as_video=True)

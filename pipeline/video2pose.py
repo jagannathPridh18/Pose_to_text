@@ -3,6 +3,7 @@ import os
 import numpy as np
 from tqdm import tqdm
 import mediapipe as mp
+import csv
 
 # ---------------- Mediapipe setup ----------------
 mp_holistic = mp.solutions.holistic
@@ -24,13 +25,32 @@ def component_points(component, width, height, num_points=21):
         return data, conf
     return np.zeros((num_points, 3)), np.zeros(num_points)
 
-# ---------------- Main processing ----------------
-def process_videos_to_npz(video_list, output_dir="pose_video_npz"):
+# ---------------- Manifest Loader ----------------
+def load_manifest(manifest_path):
     """
-    Extract pose+hand keypoints from a list of videos.
-    Saves one .npz per video: landmarks [num_frames, 75, 3], confidence [num_frames, 75]
+    Loads manifest.csv -> dict {video_name: transcription}
+    """
+    mapping = {}
+    with open(manifest_path, "r", encoding="utf-8") as f:
+        reader = csv.DictReader(f)
+        for row in reader:
+            video_path = row["video_path"].strip()
+            text = row["text_transcription"].strip()
+            # just the video filename without extension
+            video_name = os.path.splitext(os.path.basename(video_path))[0]
+            mapping[video_name] = text
+    return mapping
+
+# ---------------- Main processing ----------------
+def process_videos_to_npz(video_list, manifest_path, output_dir="pose_video_npz"):
+    """
+    Extract pose+hand keypoints + text transcription from videos.
+    Saves one .npz per video: pose [num_frames, 75, 2], text (string)
     """
     os.makedirs(output_dir, exist_ok=True)
+
+    # Load manifest
+    manifest_map = load_manifest(manifest_path)
 
     holistic = mp_holistic.Holistic(
         static_image_mode=False,
@@ -48,13 +68,9 @@ def process_videos_to_npz(video_list, output_dir="pose_video_npz"):
             continue
 
         total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
-        fps = cap.get(cv2.CAP_PROP_FPS) or 30
-        frame_count = 0
-
         print(f"\n🎥 Processing video: {video_name} ({total_frames} frames)")
 
         landmarks_all = []
-        confidence_all = []
 
         with tqdm(total=total_frames) as pbar:
             while True:
@@ -67,40 +83,38 @@ def process_videos_to_npz(video_list, output_dir="pose_video_npz"):
                 results = holistic.process(rgb)
 
                 # Extract body + hands
-                body_data, body_conf = body_points(results.pose_landmarks, w, h)
-                print(body_data.shape)
-                lh_data, lh_conf = component_points(results.left_hand_landmarks, w, h)
-                rh_data, rh_conf = component_points(results.right_hand_landmarks, w, h)
-                print(lh_data.shape)
-                print(rh_data.shape)
-                # Combine all landmarks
-                data = np.concatenate([body_data[:,:2], lh_data[:,0:2], rh_data[:,0:2]])
-                # conf = np.concatenate([body_conf, lh_conf, rh_conf])
+                body_data, _ = body_points(results.pose_landmarks, w, h)
+                lh_data, _ = component_points(results.left_hand_landmarks, w, h)
+                rh_data, _ = component_points(results.right_hand_landmarks, w, h)
 
+                # Combine all (keeping only x,y)
+                data = np.concatenate([body_data[:, :2], lh_data[:, :2], rh_data[:, :2]])
                 landmarks_all.append(data)
-                # confidence_all.append(conf)
 
-                frame_count += 1
                 pbar.update(1)
 
         cap.release()
 
         # Convert to numpy arrays
-        landmarks_all = np.stack(landmarks_all, axis=0)   # [num_frames, 75, 3]
-        # confidence_all = np.stack(confidence_all, axis=0) # [num_frames, 75]
+        if len(landmarks_all) == 0:
+            print(f"⚠️ No landmarks extracted for {video_name}")
+            continue
+        landmarks_all = np.stack(landmarks_all, axis=0)   # [num_frames, 75, 2]
+
+        # Get transcription from manifest (if available)
+        text = manifest_map.get(video_name, "")
 
         # Save as .npz
         npz_path = os.path.join(output_dir, f"{video_name}_pose.npz")
-        np.savez_compressed(npz_path, pose=landmarks_all)
-        print(f"✅ Saved keypoints for {video_name}: {npz_path}")
+        np.savez_compressed(npz_path, pose=landmarks_all, text=text)
+        print(f"✅ Saved keypoints + text for {video_name}: {npz_path}")
 
     holistic.close()
     print(f"\n🎉 All videos processed. Output root: {output_dir}")
 
-# ---------------- Example usage ----------------
-if __name__ == "__main__":
-    import os 
-    videos = ["/home/user/Desktop/iSign/pipeline/processed_videos/video1/clip_55.mp4"]
-    # for f in os.listdir("/home/user/Desktop/iSign/pipeline/video_chunks_ffmpeg/video1/"):
-    #     videos.append(os.path.join("/home/user/Desktop/iSign/pipeline/video_chunks_ffmpeg/video1/", f))
-    process_videos_to_npz(videos)
+
+# # ---------------- Example usage ----------------
+# if __name__ == "__main__":
+#     videos = ["/home/user/Desktop/iSign/pipeline/processed_videos/video2/clip_1.mp4"]
+#     manifest_path = "/home/user/Desktop/iSign/pipeline/processed_videos/manifest.csv"
+#     process_videos_to_npz(videos, manifest_path)

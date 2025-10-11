@@ -2,14 +2,19 @@ import cv2
 import random
 import csv
 import os
+import imageio
 
 # ===================== CONFIG =====================
 videos = []
-for f in os.listdir('./videos'):
+for f in os.listdir('videos_new'):
     if f.endswith('.mp4'):
-        videos.append(os.path.join('./videos', f))
+        videos.append(os.path.join('./videos_new', f))
 
-output_csv = "bounding_boxes.csv"
+output_csv = "bounding_boxes_clean.csv"
+
+# Desired display resolution
+display_width = 960
+display_height = 540
 # ==================================================
 
 # Mouse callback for drawing bounding box
@@ -44,47 +49,67 @@ if not os.path.exists(output_csv):
 
 
 for video in videos:
-    cap = cv2.VideoCapture(video)
-    total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+    try:
+        reader = imageio.get_reader(video)
+        total_frames = reader.count_frames()
+    except Exception as e:
+        print(f"❌ Skipping {video}: cannot read video ({e})")
+        continue
+
+    if total_frames == 0:
+        print(f"❌ Skipping {video}: video has 0 frames")
+        continue
 
     # pick random frame index avoiding first and last 20%
     start = int(total_frames * 0.2)
     end = int(total_frames * 0.8)
     frame_idx = random.randint(start, end)
 
-    # set frame position
-    cap.set(cv2.CAP_PROP_POS_FRAMES, frame_idx)
-    ret, frame = cap.read()
-
-    if not ret:
-        print(f"Could not read frame from {video}")
-        cap.release()
+    try:
+        frame = reader.get_data(frame_idx)
+    except Exception as e:
+        print(f"❌ Skipping {video}: cannot read frame ({e})")
         continue
+
+    # Resize frame to manageable display size
+    orig_height, orig_width = frame.shape[:2]
+    scale_x = display_width / orig_width
+    scale_y = display_height / orig_height
+    frame = cv2.resize(frame, (display_width, display_height))
 
     frame_copy = frame.copy()
     cv2.namedWindow("Frame")
     cv2.setMouseCallback("Frame", draw_rectangle, frame)
 
     print(f"Video: {video}, Frame: {frame_idx}")
-    print("👉 Draw bounding box with mouse. Press ENTER to save, ESC to skip.")
+    print("👉 Draw bounding box with mouse. Press ENTER=save, ESC=undo, TAB=skip video")
 
     while True:
         cv2.imshow("Frame", frame_copy)
         key = cv2.waitKey(1) & 0xFF
 
-        if key == 13:  # Enter key
+        if key == 13:  # Enter key → save bbox
             if bbox:
+                # Scale bounding box back to original frame size
                 x1, y1, x2, y2 = bbox
+                x1 = int(x1 / scale_x)
+                y1 = int(y1 / scale_y)
+                x2 = int(x2 / scale_x)
+                y2 = int(y2 / scale_y)
                 with open(output_csv, mode="a", newline="") as f:
                     writer = csv.writer(f)
                     writer.writerow([video, x1, y1, x2, y2])
-                print(f"✅ Saved bbox for {video}: {bbox}")
+                print(f"✅ Saved bbox for {video}: {x1, y1, x2, y2}")
             break
 
-        elif key == 27:  # ESC key
-            print(f"❌ Skipped {video}")
-            break
+        elif key == 27:  # ESC key → undo bounding box
+            bbox = None
+            frame_copy = frame.copy()
+            print("↩️ Undo bbox, draw again.")
 
-    cap.release()
+        elif key == 9:  # Tab key → skip video
+            print(f"⏩ Skipped {video}")
+            bbox = None
+            break
 
 cv2.destroyAllWindows()

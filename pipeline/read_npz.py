@@ -2,7 +2,7 @@ import numpy as np
 
 # Load the .npz file
 data1 = np.load("../processed/_-Db5LNVqTM--0.npz", allow_pickle=True)  # allow_pickle=True if arrays contain objects
-data2 = np.load("./pose_video_npz/clip_55_pose.npz", allow_pickle=True)
+data2 = np.load("./pose_video_npz/clip_2_pose.npz", allow_pickle=True)
 
 # List all arrays stored in the file
 print("Arrays in data1.npz file:", data1.files)
